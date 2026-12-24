@@ -1,8 +1,9 @@
 /** Scheduled sampling with complete discovery and atomic persistence.
  * Commits 6000-block windows (~20 minutes of Base Sepolia at 0.2 s per block)
  * until head or the CATCHUP_MINUTES budget (default 5), so a delayed schedule
- * still catches up inside the job timeout. With LOG_RANGE=200 a window is 30 log
- * scans; a window that times out rolls back and is retried whole.
+ * still catches up inside the job timeout. A window whose state proves no vault
+ * event fired (isQuietWindow) skips the log scan. Otherwise, with LOG_RANGE=200, a
+ * window is 30 log scans; a window that times out rolls back and is retried whole.
  * Never drops an older event gap.
  * Unlike HA, this records only each window's endpoint, not every block.
  * Exit code: 0 at head with no violation, 1 infrastructure failure,
@@ -14,7 +15,7 @@ import { Pool } from 'pg';
 import { createPublicClient, http, isAddress, type PublicClient, type Chain } from 'viem';
 import { base, baseSepolia } from 'viem/chains';
 import pino from 'pino';
-import { discoverUsers, fetchLiquidationsInRange, fetchOracleAddress, fetchVaultState } from './fetcher.js';
+import { discoverUsers, fetchLiquidationsInRange, fetchOracleAddress, fetchVaultState, isQuietWindow } from './fetcher.js';
 import { checkNextBlock } from './atomicMonitor.js';
 import { evaluateInvariants } from './evaluator.js';
 import { classifyRun, EXIT_CODES, type RunOutcome } from './exitStatus.js';
@@ -63,11 +64,12 @@ async function run(): Promise<RunOutcome> {
       fetch: async (block, prior) => {
         const from = prior ? prior.blockNumber + 1n : deployBlock;
         const users = new Set(prior?.users.map((user) => user.address) ?? []);
-        for (const user of await discoverUsers(client, vault, from, block, 1100)) users.add(user);
-        const events = await fetchLiquidationsInRange(client, vault, oracle, from, block, 1100);
+        const quiet = await isQuietWindow(client, vault, prior, block);
+        if (!quiet) for (const user of await discoverUsers(client, vault, from, block, 1100)) users.add(user);
+        const events = quiet ? [] : await fetchLiquidationsInRange(client, vault, oracle, from, block, 1100);
         const snapshot = await fetchVaultState(client, vault, asset, oracle, block, [...users], events);
         violations = evaluateInvariants(snapshot, prior).filter((r) => !r.passed).map((r) => r.id);
-        logger.info({ from: from.toString(), checked: block.toString(), head: head.toString(), users: users.size }, 'Complete discovery window fetched');
+        logger.info({ from: from.toString(), checked: block.toString(), head: head.toString(), users: users.size, quiet }, 'Complete discovery window fetched');
         return snapshot;
       },
     });
