@@ -153,7 +153,7 @@ const CALLS_PER_USER = 3;
  * The range is paginated into {@link MAX_LOG_RANGE}-block windows so the
  * seed scan (deploy block → head, unbounded as the vault ages) stays within
  * the free-tier `eth_getLogs` limit. Windows run sequentially to avoid
- * bursting the RPC; the four event queries within a window run in parallel.
+ * bursting the RPC; one query per window matches all four events.
  * Pass `interWindowDelayMs` to pause between windows — the single-pass runner
  * uses this to stay under a free RPC tier's compute-units-per-second cap; the
  * daemon leaves it at `0`.
@@ -171,19 +171,18 @@ export async function discoverUsers(
     if (interWindowDelayMs > 0 && from > fromBlock) await sleep(interWindowDelayMs);
     const to = from + MAX_LOG_RANGE - 1n < toBlock ? from + MAX_LOG_RANGE - 1n : toBlock;
 
-    const [deposits, collateralDeposits, borrows, liquidations] = await Promise.all([
-      client.getLogs({ address: vaultAddress, event: DEPOSITED_EVENT, fromBlock: from, toBlock: to }),
-      client.getLogs({ address: vaultAddress, event: COLLATERAL_DEPOSITED_EVENT, fromBlock: from, toBlock: to }),
-      client.getLogs({ address: vaultAddress, event: BORROWED_EVENT, fromBlock: from, toBlock: to }),
-      client.getLogs({ address: vaultAddress, event: LIQUIDATED_EVENT, fromBlock: from, toBlock: to }),
-    ]);
+    const logs = await client.getLogs({
+      address: vaultAddress,
+      events: [DEPOSITED_EVENT, COLLATERAL_DEPOSITED_EVENT, BORROWED_EVENT, LIQUIDATED_EVENT],
+      fromBlock: from,
+      toBlock: to,
+    });
 
-    for (const log of deposits) if (log.args.user) found.add(log.args.user);
-    for (const log of collateralDeposits) if (log.args.user) found.add(log.args.user);
-    for (const log of borrows) if (log.args.user) found.add(log.args.user);
-    for (const log of liquidations) {
-      if (log.args.liquidator) found.add(log.args.liquidator);
-      if (log.args.borrower) found.add(log.args.borrower);
+    for (const log of logs) {
+      if (log.eventName === 'Liquidated') {
+        if (log.args.liquidator) found.add(log.args.liquidator);
+        if (log.args.borrower) found.add(log.args.borrower);
+      } else if (log.args.user) found.add(log.args.user);
     }
   }
 
