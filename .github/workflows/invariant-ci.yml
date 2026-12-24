@@ -65,14 +65,9 @@ jobs:
       - name: Run invariant fuzz tests
         env:
           BASE_SEPOLIA_RPC: ${{ secrets.BASE_SEPOLIA_RPC }}
-          FOUNDRY_PROFILE: ci
-        run: |
-          forge test --match-contract InvariantVault -vvv 2>&1 | tee invariant-results.txt
-          # Fail the job if any invariant failed
-          if grep -q "\[FAIL\]" invariant-results.txt; then
-            echo "::error::Invariant violation detected"
-            exit 1
-          fi
+        # 2,000 runs in four processes, one per vCPU. This one campaign feeds both the
+        # corpus-coverage gate (text) and runs.json (JSON).
+        run: assurance/bin/fuzz-campaign.sh ci 2000 4 invariant-results
 
       - name: Set up Node (for corpus-coverage parser)
         uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4
@@ -81,16 +76,13 @@ jobs:
 
       - name: Emit runs.json artifact (AMC input)
         # AMC consumes runs.json — never foundry.toml — so it reflects the
-        # campaign this job actually ran. `runs`/`depth` are pinned to the
-        # profile.ci.invariant values; if FOUNDRY_PROFILE changes here, those
-        # constants must change with it so the artifact stays truthful.
-        env:
-          FOUNDRY_PROFILE: ci
+        # campaign this job actually ran. `runs` is the total across the shards
+        # above and `depth` is the profile.ci.invariant value; if either changes,
+        # these constants must change with it so the artifact stays truthful.
         run: |
-          forge test --match-contract InvariantVault --json > forge-invariant.json
           mkdir -p assurance/data
           node assurance/bin/forge-invariant-to-runs-json.mjs \
-            forge-invariant.json ci 2000 150 assurance/data/runs.json
+            invariant-results.json ci 2000 150 assurance/data/runs.json
           cat assurance/data/runs.json
 
       - name: Upload runs.json
@@ -102,7 +94,9 @@ jobs:
       - name: Corpus-coverage gate — no handler selector may starve
         # Parses the per-selector "Metrics" table emitted by `forge test -vvv`
         # and fails if any handler selector fired fewer than 100 times in the
-        # CI profile (2000 runs * 150 depth = 300k calls, ~27k/selector avg).
+        # CI profile (2000 runs * 150 depth = 300k calls). The parser keeps the
+        # highest count over the four shards (~4.7k/selector avg), so sharding
+        # makes this gate stricter, not looser.
         # Catches handler edits that silently inert a selector — the suite
         # still passes but a whole action class never enters the fuzz space.
         run: node assurance/bin/corpus-coverage.mjs invariant-results.txt --min-calls 100

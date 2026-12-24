@@ -59,7 +59,7 @@ so every handler call must succeed — see
 |-----|--------------|------------|
 | `build` | `forge build --sizes`; compiles contracts for dependent jobs | no |
 | `mirror-parity` | Asserts every INV-tagged harness `invariant_*` has a paired entry in `guardian/src/evaluator.ts` | no |
-| `invariant-fuzz` | 2,000-run invariant campaign; fails on any `[FAIL]` | yes — emits `runs.json` artifact AMC consumes |
+| `invariant-fuzz` | 2,000-run invariant campaign, split over four processes; fails on any `[FAIL]` | yes — emits `runs.json` artifact AMC consumes |
 | `coverage` | LCOV report; gates `src/Vault.sol` at ≥ 85% line coverage | no — capped runs/depth are coverage-budget only |
 | `static-analysis` | Slither + Aderyn, uploaded as artifacts (non-gating) | no |
 | `assurance` | Exploit replays + composite Assurance Score; gates at ≥ 80 | yes — computes the score |
