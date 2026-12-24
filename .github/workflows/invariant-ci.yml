@@ -1,10 +1,19 @@
 name: Invariant CI
 
+# No job here builds or reads dashboard/ (Vercel builds it), so a change that
+# touches only dashboard/ skips the workflow.
 on:
   push:
     branches: [main]
+    paths-ignore: ['dashboard/**']
   pull_request:
     branches: [main]
+    paths-ignore: ['dashboard/**']
+
+# A new push to a PR cancels that PR's older run. Runs on main never cancel.
+concurrency:
+  group: invariant-ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   build:
