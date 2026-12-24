@@ -6,6 +6,8 @@ on:
   pull_request:
     branches: [main]
 
+# Only `assurance` waits for other jobs: it reads the artifact from `invariant-fuzz`.
+# The rest compile for themselves, so waiting for `build` only delays them.
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -31,7 +33,6 @@ jobs:
     # standalone job in parallel with the heavy ones. Failure means a
     # property was added to the harness without a paired entry in
     # guardian/src/evaluator.ts (or vice versa).
-    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
@@ -47,7 +48,6 @@ jobs:
         run: node guardian/scripts/parity-check.mjs
 
   invariant-fuzz:
-    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
@@ -131,7 +131,6 @@ jobs:
           path: invariant-results.txt
 
   coverage:
-    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
@@ -177,7 +176,6 @@ jobs:
           path: lcov.info
 
   static-analysis:
-    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
@@ -348,7 +346,6 @@ jobs:
             exploit-results.txt
 
   gas-snapshot:
-    needs: invariant-fuzz
     runs-on: ubuntu-latest
     # Required so the "Comment gas diff on PR" step can post via
     # github.rest.issues.createComment — the default GITHUB_TOKEN only has
@@ -426,7 +423,6 @@ jobs:
           TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
 
   invariant-kit:
-    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
