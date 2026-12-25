@@ -355,7 +355,8 @@ transactional redundant workers, proof commands and hosting requirements.
   [read load](morpho-benchmark.md).
 - **Scheduled persistence:** `once.ts` uses the same PostgreSQL transaction as HA,
   samples window endpoints after complete contiguous event discovery, and fails
-  while behind head. It requires `DATABASE_URL`; the daemon configuration below
+  while behind head. When `lastAccrualTime` and `totalCollateral` prove a window had
+  no vault event (`isQuietWindow`), it skips that window's log scan. It requires `DATABASE_URL`; the daemon configuration below
   does not apply to that writer. See [operations](operations.md).
 - **Redundancy:** `ha.ts` uses a PostgreSQL transaction advisory lock per vault.
   Alerts, the block row and the prior-state cursor commit together. Two real
