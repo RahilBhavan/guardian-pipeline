@@ -1,5 +1,6 @@
 /** Singleton Supabase client + dashboard-level config read from Vite env vars. */
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { PostgrestClient } from '@supabase/postgrest-js';
+import { RealtimeClient, type RealtimeChannel } from '@supabase/realtime-js';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -12,7 +13,29 @@ const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
  */
 export const LIVE_BACKEND = import.meta.env.VITE_GUARDIAN_LIVE === 'true' && !!url && !!anonKey;
 
-export const supabase: SupabaseClient | null = LIVE_BACKEND ? createClient(url, anonKey) : null;
+/**
+ * Only the two parts of supabase-js the dashboard uses (PostgREST reads and
+ * Realtime), so visitors do not download auth, storage and functions. URLs,
+ * headers and the Realtime access token mirror what supabase-js sends.
+ */
+function createReadClient() {
+  const base = url.endsWith('/') ? url : `${url}/`;
+  const rest = new PostgrestClient(new URL('rest/v1', base).href, {
+    schema: 'public',
+    headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
+  });
+  const realtime = new RealtimeClient(new URL('realtime/v1', base).href.replace(/^http/, 'ws'), {
+    params: { apikey: anonKey },
+    accessToken: () => Promise.resolve(anonKey),
+  });
+  return {
+    from: (table: string) => rest.from(table),
+    channel: (name: string) => realtime.channel(name),
+    removeChannel: (channel: RealtimeChannel) => realtime.removeChannel(channel),
+  };
+}
+
+export const supabase = LIVE_BACKEND ? createReadClient() : null;
 
 /**
  * The monitored vault address, surfaced in the header and used to scope the
