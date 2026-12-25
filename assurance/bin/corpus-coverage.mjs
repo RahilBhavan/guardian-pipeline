@@ -6,12 +6,14 @@
  * times.
  *
  * Usage:
- *   node assurance/bin/corpus-coverage.mjs <results-file> [--min-calls N] [--json]
+ *   node assurance/bin/corpus-coverage.mjs <results-file>... [--min-calls N] [--json]
+ *
+ * Pass one file per shard of a split campaign: the calls are added up.
  *
  * Exit codes:
  *   0  every selector cleared the floor
  *   1  one or more selectors below the floor (starved)
- *   2  no metrics table found in the input (parsing failure or bad args)
+ *   2  no metrics table found in one of the inputs (parsing failure or bad args)
  *
  * Why this exists: the invariant campaign is only as strong as the
  * action space it actually exercises. A handler edit that silently
@@ -58,15 +60,15 @@ function main() {
   const args = process.argv.slice(2);
   if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
     process.stdout.write(
-      "usage: corpus-coverage.mjs <results-file> [--min-calls N] [--json]\n",
+      "usage: corpus-coverage.mjs <results-file>... [--min-calls N] [--json]\n",
     );
     process.exit(args.length === 0 ? 2 : 0);
   }
 
-  const path = args[0];
+  const paths = [];
   let minCalls = 100;
   let jsonOut = false;
-  for (let i = 1; i < args.length; i++) {
+  for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--min-calls") {
       minCalls = Number(args[++i]);
@@ -76,22 +78,36 @@ function main() {
       }
     } else if (a === "--json") {
       jsonOut = true;
-    } else {
+    } else if (a.startsWith("-")) {
       process.stderr.write(`error: unknown argument: ${a}\n`);
       process.exit(2);
+    } else {
+      paths.push(a);
     }
   }
-
-  const raw = readFileSync(path, "utf8");
-  const counts = parseMetrics(raw);
-
-  if (counts.length === 0) {
-    process.stderr.write(
-      `error: no invariant metrics table found in ${path}. ` +
-        `Ensure 'forge test' ran with -vvv and that the suite contains invariant_* tests.\n`,
-    );
+  if (paths.length === 0) {
+    process.stderr.write(`error: no results file given\n`);
     process.exit(2);
   }
+
+  const totals = new Map();
+  for (const path of paths) {
+    const rows = parseMetrics(readFileSync(path, "utf8"));
+    if (rows.length === 0) {
+      process.stderr.write(
+        `error: no invariant metrics table found in ${path}. ` +
+          `Ensure 'forge test' ran with -vvv and that the suite contains invariant_* tests.\n`,
+      );
+      process.exit(2);
+    }
+    for (const row of rows) {
+      const key = `${row.contract} ${row.selector}`;
+      const total = totals.get(key);
+      if (total) total.calls += row.calls;
+      else totals.set(key, row);
+    }
+  }
+  const counts = Array.from(totals.values());
 
   counts.sort((a, b) => a.calls - b.calls);
   const starved = counts.filter((c) => c.calls < minCalls);

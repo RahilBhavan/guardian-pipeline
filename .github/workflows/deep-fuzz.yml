@@ -25,7 +25,7 @@ concurrency:
 jobs:
   deep-invariant:
     runs-on: ubuntu-latest
-    # 2M handler calls is empirically ~30-45 minutes on a 2-vCPU runner;
+    # 2M handler calls took ~30 minutes in one process, before the shards;
     # cap at 2h so a runaway invariant can never burn an entire job slot.
     timeout-minutes: 120
     steps:
@@ -45,14 +45,8 @@ jobs:
         run: forge build --sizes
 
       - name: Run deep invariant campaign (10,000 runs * 200 depth)
-        env:
-          FOUNDRY_PROFILE: deep
-        run: |
-          forge test --match-contract InvariantVault -vvv 2>&1 | tee deep-fuzz-results.txt
-          if grep -q "\[FAIL\]" deep-fuzz-results.txt; then
-            echo "::error::Invariant violation detected in the deep campaign"
-            exit 1
-          fi
+        # Four processes, one per vCPU; the runs add up to 10,000.
+        run: assurance/bin/fuzz-campaign.sh deep 10000 4 deep-fuzz-results
 
       - name: Set up Node (for corpus-coverage parser)
         uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4
@@ -60,10 +54,10 @@ jobs:
           node-version: '20'
 
       - name: Corpus-coverage gate — every selector must clear 1000 calls
-        # At 2M calls across 11 selectors the average is ~180k each. 1000 is
-        # a generous floor that still catches any selector reduced to a
+        # The calls of the four shards are added up: ~125k each on average. 1000
+        # is a generous floor that still catches any selector reduced to a
         # rounding error of the campaign by a handler edit.
-        run: node assurance/bin/corpus-coverage.mjs deep-fuzz-results.txt --min-calls 1000
+        run: node assurance/bin/corpus-coverage.mjs deep-fuzz-results.[1-4].txt --min-calls 1000
 
       - name: Generate deep-fuzz summary
         # Pull the [PASS]/[FAIL] header and the per-selector JSON into a
@@ -79,13 +73,13 @@ jobs:
             echo "## Invariant results"
             echo ""
             echo '```'
-            grep -E '^\[(PASS|FAIL)\]' deep-fuzz-results.txt || true
+            grep -E '^(== shard|\[(PASS|FAIL))' deep-fuzz-results.txt || true
             echo '```'
             echo ""
             echo "## Per-selector corpus coverage"
             echo ""
             echo '```json'
-            node assurance/bin/corpus-coverage.mjs deep-fuzz-results.txt --min-calls 1000 --json
+            node assurance/bin/corpus-coverage.mjs deep-fuzz-results.[1-4].txt --min-calls 1000 --json
             echo '```'
           } > deep-fuzz-summary.md
           cat deep-fuzz-summary.md >> "$GITHUB_STEP_SUMMARY"

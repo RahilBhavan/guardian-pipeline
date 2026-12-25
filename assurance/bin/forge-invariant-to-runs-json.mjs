@@ -60,6 +60,8 @@ for (const [, suite] of Object.entries(raw ?? {})) {
   }
 }
 
+if (totalCalls === 0) die(`no invariant calls in ${forgeJsonPath}`);
+
 const artifact = {
   runs,
   depth,
