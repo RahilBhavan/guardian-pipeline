@@ -53,7 +53,7 @@ so every handler call must succeed — see
 
 ### CI jobs
 
-`.github/workflows/invariant-ci.yml` runs **9 jobs** on every push/PR to `main`:
+`.github/workflows/invariant-ci.yml` runs **10 jobs** on every push/PR to `main`:
 
 | Job | What it does | Feeds AMC? |
 |-----|--------------|------------|
@@ -62,7 +62,8 @@ so every handler call must succeed — see
 | `invariant-fuzz` | 2,000-run invariant campaign, split over four processes; fails if any process fails or reports fewer runs than it was given | yes — emits `runs.json` artifact AMC consumes |
 | `coverage` | LCOV report; gates `src/Vault.sol` at ≥ 85% line coverage | no — capped runs/depth are coverage-budget only |
 | `static-analysis` | Slither + Aderyn, uploaded as artifacts (non-gating) | no |
-| `assurance` | Exploit replays + composite Assurance Score; gates at ≥ 80 | yes — computes the score |
+| `assurance-evidence` | Exploit replays, their catalogue and the coverage summary | yes — uploads both for `assurance` |
+| `assurance` | Assurance unit tests + composite Assurance Score; gates at ≥ 80 | yes — computes the score |
 | `gas-snapshot` | `forge snapshot --check --no-match-contract '(MorphoBlue\|RevertV4Vault)ForkTest\|^InvariantVault$'`; posts the gas diff as a PR comment | no |
 | `guardian` | Typecheck, runtime tests, build, and two-process PostgreSQL failover/rollback proof | no |
 | `invariant-kit` | Guardian adapter mutant tests; Morpho and Revert fork suites skipped unless an RPC is supplied separately | no |

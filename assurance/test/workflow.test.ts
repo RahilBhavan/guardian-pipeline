@@ -72,6 +72,15 @@ test('assurance job downloads the invariant-runs-json artifact', () => {
   );
 });
 
+test('assurance refuses to score without a successful assurance-evidence job', () => {
+  // exploit-replays.json is committed, so a skipped download would go unnoticed.
+  const block = extractJob('assurance');
+  assert.match(block, /needs:\s*\[[^\]]*assurance-evidence[^\]]*\]/);
+  assert.match(block, /needs\.assurance-evidence\.result/);
+  assert.match(block, /name:\s*assurance-evidence/);
+  assert.match(extractJob('assurance-evidence'), /name:\s*assurance-evidence/);
+});
+
 test('the coverage job does not feed AMC fuzz inputs', () => {
   // The coverage job caps fuzz at 25/50 for instrumentation speed. That cap
   // must never be the source of truth for AMC — only the invariant-fuzz job's

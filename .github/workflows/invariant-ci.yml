@@ -15,7 +15,7 @@ concurrency:
   group: invariant-ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
-# Only `assurance` waits for other jobs: it reads the artifact from `invariant-fuzz`.
+# Only `assurance` waits for other jobs: it scores the artifacts they upload.
 # The rest compile for themselves, so waiting for `build` only delays them.
 jobs:
   build:
@@ -216,35 +216,17 @@ jobs:
             slither-report.md
             docs/aderyn-report.md
 
-  assurance:
-    # Feature layer: exploit-class replays, finding traceability, Assurance Score.
-    # `invariant-fuzz` is a hard dependency — AMC reads the runs.json artifact
-    # that job emits. `needs:` enforces sequencing; the `if:` below forces this
-    # job to RUN (not skip) when invariant-fuzz fails or is skipped, so the
-    # "Verify runs.json present" step can fail loudly with a clear error rather
-    # than letting the gate disappear silently. AMC never falls back to
-    # foundry.toml — if runs.json is absent, this job exits non-zero.
-    needs: [build, invariant-fuzz]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+  assurance-evidence:
+    # The Foundry half of the assurance gate. It needs nothing from the fuzz
+    # campaign, so it runs beside it and `assurance` only has to score.
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash  # bash -eo pipefail, so a forge failure is not hidden by tee
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           submodules: recursive
-
-      - name: Verify invariant-fuzz produced runs.json
-        # Acceptance gate: when invariant-fuzz did not succeed, fail this job
-        # immediately with "runs.json missing" — never proceed to gatherStatic
-        # where a missing artifact would only cap Static Verification at 60.
-        # We want a loud red ✗ on the assurance job itself, not a downstream
-        # score degradation that a future env tweak could mask.
-        run: |
-          status="${{ needs.invariant-fuzz.result }}"
-          if [ "$status" != "success" ]; then
-            echo "::error::runs.json missing — invariant-fuzz status was '$status'. AMC requires the runs.json artifact from a successful invariant-fuzz run; foundry.toml is never consulted."
-            exit 1
-          fi
-          echo "invariant-fuzz succeeded; proceeding to download runs.json"
 
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
@@ -254,24 +236,10 @@ jobs:
       - name: Install deps
         run: forge install
 
-      - name: Download runs.json from invariant-fuzz
-        # The heavy fuzz campaign ran in the invariant-fuzz job; this step
-        # places that artifact at assurance/data/runs.json where gatherStatic
-        # expects it.
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: invariant-runs-json
-          path: assurance/data
-
       - name: Replay historical exploit classes
         # Fails the build if any exploit scenario regressed or was MISSED — an
         # attack that corrupted state with no invariant catching it.
-        run: |
-          forge test --match-path "test/exploit/*" -vvv 2>&1 | tee exploit-results.txt
-          if grep -q "\[FAIL\]" exploit-results.txt; then
-            echo "::error::An exploit replay regressed or was MISSED"
-            exit 1
-          fi
+        run: forge test --match-path "test/exploit/*" -vvv 2>&1 | tee exploit-results.txt
 
       - name: Generate exploit-replay catalogue
         run: forge script script/ExploitReplay.s.sol
@@ -287,6 +255,70 @@ jobs:
         run: |
           forge coverage --report summary --no-match-coverage "(script|test)" 2>&1 \
             | tee assurance/data/coverage-summary.txt
+
+      - name: Upload assurance evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assurance-evidence
+          path: |
+            exploit-results.txt
+            assurance/data/exploit-replays.json
+            assurance/data/coverage-summary.txt
+
+  assurance:
+    # Feature layer: finding traceability and the Assurance Score, computed from the
+    # artifacts of `invariant-fuzz` and `assurance-evidence`. Runs no Foundry itself.
+    # `invariant-fuzz` is a hard dependency — AMC reads the runs.json artifact
+    # that job emits. `needs:` enforces sequencing; the `if:` below forces this
+    # job to RUN (not skip) when invariant-fuzz fails or is skipped, so the
+    # "Verify runs.json present" step can fail loudly with a clear error rather
+    # than letting the gate disappear silently. AMC never falls back to
+    # foundry.toml — if runs.json is absent, this job exits non-zero.
+    needs: [build, invariant-fuzz, assurance-evidence]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+
+      - name: Verify invariant-fuzz produced runs.json
+        # Acceptance gate: when invariant-fuzz did not succeed, fail this job
+        # immediately with "runs.json missing" — never proceed to gatherStatic
+        # where a missing artifact would only cap Static Verification at 60.
+        # We want a loud red ✗ on the assurance job itself, not a downstream
+        # score degradation that a future env tweak could mask.
+        run: |
+          status="${{ needs.invariant-fuzz.result }}"
+          if [ "$status" != "success" ]; then
+            echo "::error::runs.json missing — invariant-fuzz status was '$status'. AMC requires the runs.json artifact from a successful invariant-fuzz run; foundry.toml is never consulted."
+            exit 1
+          fi
+          echo "invariant-fuzz succeeded; proceeding to download runs.json"
+
+      - name: Verify assurance-evidence succeeded
+        # exploit-replays.json is also committed, so without this check a failed
+        # replay could be scored from the stale committed copy.
+        run: |
+          status="${{ needs.assurance-evidence.result }}"
+          if [ "$status" != "success" ]; then
+            echo "::error::assurance-evidence status was '$status'; refusing to score without fresh exploit replays and coverage."
+            exit 1
+          fi
+
+      - name: Download runs.json from invariant-fuzz
+        # The heavy fuzz campaign ran in the invariant-fuzz job; this step
+        # places that artifact at assurance/data/runs.json where gatherStatic
+        # expects it.
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: invariant-runs-json
+          path: assurance/data
+
+      - name: Download exploit replays and coverage from assurance-evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: assurance-evidence
+          path: .
 
       - name: Run assurance unit tests
         working-directory: assurance
