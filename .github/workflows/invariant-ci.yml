@@ -381,7 +381,8 @@ jobs:
       - name: Run gas snapshot
         shell: bash  # bash -eo pipefail, so a failed check is not hidden by tee
         # Fork proofs are run with make morpho-fork / revert-fork; skipped setUp has no stable gas baseline.
-        run: forge snapshot --check --no-match-contract '(MorphoBlue|RevertV4Vault)ForkTest' 2>&1 | tee gas-diff.txt
+        # InvariantVault has no gas figure (only run/call counts) and already ran in invariant-fuzz.
+        run: forge snapshot --check --no-match-contract '(MorphoBlue|RevertV4Vault)ForkTest|^InvariantVault$' 2>&1 | tee gas-diff.txt
 
       - name: Comment gas diff on PR
         if: always() && github.event_name == 'pull_request'
