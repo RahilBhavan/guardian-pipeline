@@ -15,6 +15,8 @@ concurrency:
   group: invariant-ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+# Only `assurance` waits for other jobs: it reads the artifact from `invariant-fuzz`.
+# The rest compile for themselves, so waiting for `build` only delays them.
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,7 +42,6 @@ jobs:
     # standalone job in parallel with the heavy ones. Failure means a
     # property was added to the harness without a paired entry in
     # guardian/src/evaluator.ts (or vice versa).
-    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
@@ -56,7 +57,6 @@ jobs:
         run: node guardian/scripts/parity-check.mjs
 
   invariant-fuzz:
-    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
@@ -133,7 +133,6 @@ jobs:
           path: invariant-results.txt
 
   coverage:
-    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
@@ -179,7 +178,6 @@ jobs:
           path: lcov.info
 
   static-analysis:
-    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
@@ -350,7 +348,6 @@ jobs:
             exploit-results.txt
 
   gas-snapshot:
-    needs: invariant-fuzz
     runs-on: ubuntu-latest
     # Required so the "Comment gas diff on PR" step can post via
     # github.rest.issues.createComment — the default GITHUB_TOKEN only has
@@ -371,6 +368,10 @@ jobs:
       - name: Install deps
         run: forge install
 
+      - name: Build contracts
+        id: build
+        run: forge build
+
       - name: Run gas snapshot
         shell: bash  # bash -eo pipefail, so a failed check is not hidden by tee
         # Fork proofs are run with make morpho-fork / revert-fork; skipped setUp has no stable gas baseline.
@@ -378,7 +379,8 @@ jobs:
         run: forge snapshot --check --no-match-contract '(MorphoBlue|RevertV4Vault)ForkTest|^InvariantVault$' 2>&1 | tee gas-diff.txt
 
       - name: Comment gas diff on PR
-        if: always() && github.event_name == 'pull_request'
+        # No comment when the code does not compile: the build job already reports that.
+        if: always() && steps.build.outcome == 'success' && github.event_name == 'pull_request'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -429,7 +431,6 @@ jobs:
           TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
 
   invariant-kit:
-    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4

@@ -57,7 +57,7 @@ so every handler call must succeed — see
 
 | Job | What it does | Feeds AMC? |
 |-----|--------------|------------|
-| `build` | `forge build --sizes`; compiles contracts for dependent jobs | no |
+| `build` | `forge build --sizes`; must pass before `assurance` runs | no |
 | `mirror-parity` | Asserts every INV-tagged harness `invariant_*` has a paired entry in `guardian/src/evaluator.ts` | no |
 | `invariant-fuzz` | 2,000-run invariant campaign, split over four processes; fails if any process fails or reports fewer runs than it was given | yes — emits `runs.json` artifact AMC consumes |
 | `coverage` | LCOV report; gates `src/Vault.sol` at ≥ 85% line coverage | no — capped runs/depth are coverage-budget only |
