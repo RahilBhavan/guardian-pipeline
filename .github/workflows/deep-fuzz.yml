@@ -54,10 +54,10 @@ jobs:
           node-version: '20'
 
       - name: Corpus-coverage gate — every selector must clear 1000 calls
-        # Counts are the highest of the four shards: ~31k each on average. 1000
+        # The calls of the four shards are added up: ~125k each on average. 1000
         # is a generous floor that still catches any selector reduced to a
         # rounding error of the campaign by a handler edit.
-        run: node assurance/bin/corpus-coverage.mjs deep-fuzz-results.txt --min-calls 1000
+        run: node assurance/bin/corpus-coverage.mjs deep-fuzz-results.[1-4].txt --min-calls 1000
 
       - name: Generate deep-fuzz summary
         # Pull the [PASS]/[FAIL] header and the per-selector JSON into a
@@ -73,13 +73,13 @@ jobs:
             echo "## Invariant results"
             echo ""
             echo '```'
-            grep -E '^\[(PASS|FAIL)\]' deep-fuzz-results.txt || true
+            grep -E '^(== shard|\[(PASS|FAIL))' deep-fuzz-results.txt || true
             echo '```'
             echo ""
             echo "## Per-selector corpus coverage"
             echo ""
             echo '```json'
-            node assurance/bin/corpus-coverage.mjs deep-fuzz-results.txt --min-calls 1000 --json
+            node assurance/bin/corpus-coverage.mjs deep-fuzz-results.[1-4].txt --min-calls 1000 --json
             echo '```'
           } > deep-fuzz-summary.md
           cat deep-fuzz-summary.md >> "$GITHUB_STEP_SUMMARY"

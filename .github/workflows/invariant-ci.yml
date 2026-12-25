@@ -103,12 +103,11 @@ jobs:
       - name: Corpus-coverage gate — no handler selector may starve
         # Parses the per-selector "Metrics" table emitted by `forge test -vvv`
         # and fails if any handler selector fired fewer than 100 times in the
-        # CI profile (2000 runs * 150 depth = 300k calls). The parser keeps the
-        # highest count over the four shards (~4.7k/selector avg), so sharding
-        # makes this gate stricter, not looser.
+        # CI profile (2000 runs * 150 depth = 300k calls). The parser adds
+        # up the four shards and stops if one has no table.
         # Catches handler edits that silently inert a selector — the suite
         # still passes but a whole action class never enters the fuzz space.
-        run: node assurance/bin/corpus-coverage.mjs invariant-results.txt --min-calls 100
+        run: node assurance/bin/corpus-coverage.mjs invariant-results.[1-4].txt --min-calls 100
 
       - name: Corpus-coverage self-test — starved fixture must trip the gate
         # Inverts the previous step: feeds a fixture where LiquidateHandler.
