@@ -8,7 +8,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.0.0",
+    "@supabase/postgrest-js": "2.106.0",
+    "@supabase/realtime-js": "2.106.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
