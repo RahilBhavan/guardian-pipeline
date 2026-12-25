@@ -15,7 +15,7 @@ concurrency:
   group: invariant-ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
-# Only `assurance` waits for other jobs: it scores the artifacts they upload.
+# Only `invariant-fuzz` and `assurance` wait for other jobs: they read their artifacts.
 # The rest compile for themselves, so waiting for `build` only delays them.
 jobs:
   build:
@@ -56,7 +56,12 @@ jobs:
       - name: Run mirror parity check
         run: node guardian/scripts/parity-check.mjs
 
-  invariant-fuzz:
+  fuzz-shard:
+    # 2,000 runs: 2 runners x 4 processes (one per vCPU) x 250 runs, each with its own seed.
+    # If a number here changes, change the `runs` value in `invariant-fuzz` too.
+    strategy:
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
@@ -74,9 +79,42 @@ jobs:
       - name: Run invariant fuzz tests
         env:
           BASE_SEPOLIA_RPC: ${{ secrets.BASE_SEPOLIA_RPC }}
-        # 2,000 runs in four processes, one per vCPU. This one campaign feeds both the
-        # corpus-coverage gate (text) and runs.json (JSON).
-        run: assurance/bin/fuzz-campaign.sh ci 2000 4 invariant-results
+        run: assurance/bin/fuzz-campaign.sh ci 1000 4 invariant-results
+
+      - name: Upload shard results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-shard-${{ matrix.shard }}
+          path: |
+            invariant-results*.txt
+            invariant-results.json
+
+  invariant-fuzz:
+    # Merges the shards into one campaign for the corpus-coverage gate (text) and
+    # runs.json (JSON). Skipped if a shard fails, which `assurance` reports as an error.
+    needs: fuzz-shard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+
+      - name: Download shard results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fuzz-shard-*
+          path: shards
+
+      - name: Merge shard results
+        # Suite keys are made unique per runner so that calls are summed, not replaced.
+        run: |
+          results=(shards/*/invariant-results.json)
+          if [ "${#results[@]}" -ne 2 ]; then
+            echo "::error::expected results from 2 runners"
+            exit 1
+          fi
+          cat shards/*/invariant-results.txt > invariant-results.txt
+          jq -s 'to_entries | map(.key as $i | .value | with_entries(.key += "@\($i + 1)")) | add' \
+            "${results[@]}" > invariant-results.json
 
       - name: Set up Node (for corpus-coverage parser)
         uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4
@@ -104,10 +142,10 @@ jobs:
         # Parses the per-selector "Metrics" table emitted by `forge test -vvv`
         # and fails if any handler selector fired fewer than 100 times in the
         # CI profile (2000 runs * 150 depth = 300k calls). The parser adds
-        # up the four shards and stops if one has no table.
+        # up the eight processes and stops if one has no table.
         # Catches handler edits that silently inert a selector — the suite
         # still passes but a whole action class never enters the fuzz space.
-        run: node assurance/bin/corpus-coverage.mjs invariant-results.[1-4].txt --min-calls 100
+        run: node assurance/bin/corpus-coverage.mjs shards/*/invariant-results.[1-4].txt --min-calls 100
 
       - name: Corpus-coverage self-test — starved fixture must trip the gate
         # Inverts the previous step: feeds a fixture where LiquidateHandler.
