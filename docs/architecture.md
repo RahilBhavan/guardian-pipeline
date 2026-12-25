@@ -53,13 +53,14 @@ so every handler call must succeed — see
 
 ### CI jobs
 
-`.github/workflows/invariant-ci.yml` runs **10 jobs** on every push/PR to `main`:
+`.github/workflows/invariant-ci.yml` runs **11 jobs** on every push/PR to `main`:
 
 | Job | What it does | Feeds AMC? |
 |-----|--------------|------------|
 | `build` | `forge build --sizes`; must pass before `assurance` runs | no |
 | `mirror-parity` | Asserts every INV-tagged harness `invariant_*` has a paired entry in `guardian/src/evaluator.ts` | no |
-| `invariant-fuzz` | 2,000-run invariant campaign, split over four processes; fails if any process fails or reports fewer runs than it was given | yes — emits `runs.json` artifact AMC consumes |
+| `fuzz-shard` | 2,000-run invariant campaign, split over two runners with four processes each; fails if any process fails or reports fewer runs than it was given | yes — `invariant-fuzz` merges its results |
+| `invariant-fuzz` | Merges the shards; fails if any handler selector was starved | yes — emits `runs.json` artifact AMC consumes |
 | `coverage` | LCOV report; gates `src/Vault.sol` at ≥ 85% line coverage | no — capped runs/depth are coverage-budget only |
 | `static-analysis` | Slither + Aderyn, uploaded as artifacts (non-gating) | no |
 | `assurance-evidence` | Exploit replays, their catalogue and the coverage summary | yes — uploads both for `assurance` |
