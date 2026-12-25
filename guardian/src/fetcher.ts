@@ -11,7 +11,7 @@
  * (INV-08), keeping the evaluator a pure function of the snapshot.
  */
 import type { PublicClient } from 'viem';
-import type { LiquidationEvent, UserPosition, VaultState } from './types.js';
+import type { LiquidationEvent, PriorVaultState, UserPosition, VaultState } from './types.js';
 
 /** `Deposited(address indexed user, uint256, uint256)`. */
 export const DEPOSITED_EVENT = {
@@ -70,6 +70,7 @@ export const VAULT_ABI = [
   { name: 'liquidationBonus', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
   { name: 'MAX_STALENESS', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
   { name: 'oracle', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+  { name: 'totalCollateral', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
   {
     name: 'userSupplyShares',
     type: 'function',
@@ -188,6 +189,33 @@ export async function discoverUsers(
   }
 
   return [...found];
+}
+
+/**
+ * True only when state proves the vault emitted none of the four discovery
+ * events in `(prior.blockNumber, toBlock]`, so the log scan can be skipped.
+ *
+ * `deposit`, `borrow`, `liquidate` and `withdrawCollateral` all call `accrue()`,
+ * which moves `lastAccrualTime` forward. `depositCollateral` does not, but it
+ * always raises `totalCollateral`, which only accruing functions can lower. Both
+ * values unchanged therefore means no event. An accrual in the prior block's own
+ * second could hide a later one in that second, so that case is not quiet.
+ */
+export async function isQuietWindow(
+  client: PublicClient,
+  vaultAddress: `0x${string}`,
+  prior: PriorVaultState,
+  toBlock: bigint,
+): Promise<boolean> {
+  if (!prior || prior.lastAccrualTime >= BigInt(prior.blockTimestamp)) return false;
+  const read = (functionName: 'lastAccrualTime' | 'totalCollateral', blockNumber: bigint) =>
+    client.readContract({ address: vaultAddress, abi: VAULT_ABI, functionName, blockNumber });
+  const [accrual, collateral, priorCollateral] = await Promise.all([
+    read('lastAccrualTime', toBlock),
+    read('totalCollateral', toBlock),
+    read('totalCollateral', prior.blockNumber),
+  ]);
+  return accrual === prior.lastAccrualTime && collateral === priorCollateral;
 }
 
 /**
