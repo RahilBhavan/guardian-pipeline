@@ -47,15 +47,13 @@ contract CollateralHandler is HandlerBase {
         if (debt > 0) {
             // Minimum collateral that keeps the position within the cap:
             //   userDebt <= (collateral * price / WAD) * collateralRatio / BPS
-            //   collateral >= userDebt * WAD * BPS / (price * collateralRatio)
+            // The vault floors both divisions, so invert them one at a time, each rounded up.
             uint256 price = VAULT.oracle().price();
             if (price == 0) return;
             uint256 cratio = VAULT.collateralRatio();
-            // Ceil-div so the post-state stays >= the cap, not equal-and-floor.
-            uint256 numerator = debt * VAULT.WAD() * VAULT.BPS();
-            uint256 denominator = price * cratio;
-            if (denominator == 0) return;
-            uint256 minCollateral = (numerator + denominator - 1) / denominator;
+            if (cratio == 0) return;
+            uint256 minValue = (debt * VAULT.BPS() + cratio - 1) / cratio;
+            uint256 minCollateral = (minValue * VAULT.WAD() + price - 1) / price;
             if (minCollateral >= owned) return;
             maxWithdraw = owned - minCollateral;
         }

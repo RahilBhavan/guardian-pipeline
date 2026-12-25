@@ -1,3 +1,4 @@
+CollateralHandlerRounding:test_maxWithdrawStaysWithinCap() (gas: 2698146)
 ExploitReplayTest:test_EXP01_firstDepositorInflation() (gas: 1249828)
 ExploitReplayTest:test_EXP02_eulerDonateToReserves() (gas: 1921334)
 ExploitReplayTest:test_EXP03_creamOracleInflation() (gas: 1159640)
