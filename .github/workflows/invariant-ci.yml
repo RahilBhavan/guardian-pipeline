@@ -1,10 +1,19 @@
 name: Invariant CI
 
+# No job here builds or reads dashboard/ (Vercel builds it), so a change that
+# touches only dashboard/ skips the workflow.
 on:
   push:
     branches: [main]
+    paths-ignore: ['dashboard/**']
   pull_request:
     branches: [main]
+    paths-ignore: ['dashboard/**']
+
+# A new push to a PR cancels that PR's older run. Runs on main never cancel.
+concurrency:
+  group: invariant-ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 # Only `assurance` waits for other jobs: it reads the artifact from `invariant-fuzz`.
 # The rest compile for themselves, so waiting for `build` only delays them.
@@ -369,7 +378,8 @@ jobs:
       - name: Run gas snapshot
         shell: bash  # bash -eo pipefail, so a failed check is not hidden by tee
         # Fork proofs are run with make morpho-fork / revert-fork; skipped setUp has no stable gas baseline.
-        run: forge snapshot --check --no-match-contract '(MorphoBlue|RevertV4Vault)ForkTest' 2>&1 | tee gas-diff.txt
+        # InvariantVault has no gas figure (only run/call counts) and already ran in invariant-fuzz.
+        run: forge snapshot --check --no-match-contract '(MorphoBlue|RevertV4Vault)ForkTest|^InvariantVault$' 2>&1 | tee gas-diff.txt
 
       - name: Comment gas diff on PR
         if: always() && github.event_name == 'pull_request'
